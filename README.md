@@ -1,6 +1,6 @@
 # Process Garden — Synthetic Life Sanctuary
 
-[![Python validation](https://github.com/tsathler/process-garden/actions/workflows/python.yml/badge.svg)](https://github.com/tsathler/process-garden/actions/workflows/python.yml)
+[![CI](https://github.com/tsathler/process-garden/actions/workflows/python.yml/badge.svg)](https://github.com/tsathler/process-garden/actions/workflows/python.yml)
 
 **Languages:** [English](#english) · [Português](#português)
 

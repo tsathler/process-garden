@@ -390,11 +390,11 @@ func _build_details_panel() -> void:
 	_details_panel = PanelContainer.new()
 	_details_panel.name = "ProcessDetails"
 	_details_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_details_panel.anchor_left = 0.63
-	_details_panel.anchor_top = 0.65
+	_details_panel.anchor_left = 0.60
+	_details_panel.anchor_top = 0.63
 	_details_panel.anchor_right = 0.98
 	_details_panel.anchor_bottom = 0.97
-	_details_panel.custom_minimum_size = Vector2(218.0, 118.0)
+	_details_panel.custom_minimum_size = Vector2(236.0, 124.0)
 	_details_panel.add_theme_stylebox_override("panel", _make_panel_style(true))
 	_details_panel.visible = false
 	add_child(_details_panel)

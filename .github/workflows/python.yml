@@ -25,3 +25,37 @@ jobs:
         run: uv run ruff format --check .
       - name: Test
         run: uv run pytest
+
+  godot:
+    runs-on: ubuntu-latest
+    env:
+      GODOT_VERSION: 4.7.2-stable
+      GODOT_BIN: Godot_v4.7.2-stable_linux.x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache Godot
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: /tmp/godot
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+      - name: Download Godot
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /tmp/godot
+          curl -fsSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/${GODOT_BIN}.zip" -o /tmp/godot/godot.zip
+          unzip -q /tmp/godot/godot.zip -d /tmp/godot
+          rm -f /tmp/godot/godot.zip
+          chmod +x "/tmp/godot/${GODOT_BIN}"
+      - name: Import project
+        run: /tmp/godot/${GODOT_BIN} --headless --editor --path garden --quit
+      - name: Run Godot tests
+        run: |
+          for runner in \
+            res://tests/run_tests.gd \
+            res://tests/run_sprite_prototype_tests.gd \
+            res://tests/run_sprite_resolution_tests.gd \
+            res://tests/run_animation_poc_tests.gd \
+            res://tests/run_synthetic_wisp_tests.gd; do
+            /tmp/godot/${GODOT_BIN} --headless --path garden --script "$runner"
+          done

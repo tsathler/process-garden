@@ -51,6 +51,7 @@ var _collector_error := ""
 var _collector_failure_streak := 0
 var _collector_recovery_attempts := 0
 var _collector_recovery_in_progress := false
+var _collector_start_in_progress := false
 
 
 func _ready() -> void:
@@ -88,7 +89,11 @@ func _ready() -> void:
 
 
 func _start_bundled_collector() -> void:
+	if _collector_start_in_progress:
+		return
+	_collector_start_in_progress = true
 	var result: Dictionary = await _collector_manager.launch_and_configure(_snapshot_client)
+	_collector_start_in_progress = false
 	if result.get("ok", false) and _source_mode == SOURCE_REAL:
 		_collector_error = ""
 		_signals_client.set_endpoint_from_snapshot_url(_snapshot_client.endpoint_url)
@@ -160,11 +165,20 @@ func set_source_mode(mode: String) -> bool:
 	if mode == SOURCE_DEMO:
 		_start_demo_source()
 	else:
-		var poll_enabled := not _collector_recovery_in_progress
-		client.set_polling_enabled(poll_enabled)
-		if _signals_client != null:
-			_signals_client.set_endpoint_from_snapshot_url(client.endpoint_url)
-			_signals_client.set_polling_enabled(poll_enabled)
+		if (
+			_collector_manager != null
+			and _collector_manager.should_manage_bundled_collector()
+			and _collector_manager.owned_collector_has_exited()
+		):
+			if not _collector_recovery_in_progress and not _collector_start_in_progress:
+				_collector_error = "Starting the bundled local collector…"
+				call_deferred("_start_bundled_collector")
+		else:
+			var poll_enabled := not _collector_recovery_in_progress
+			client.set_polling_enabled(poll_enabled)
+			if _signals_client != null:
+				_signals_client.set_endpoint_from_snapshot_url(client.endpoint_url)
+				_signals_client.set_polling_enabled(poll_enabled)
 	_refresh_status()
 	_refresh_details()
 	return true
@@ -498,6 +512,8 @@ func _on_snapshot_received(snapshot: Dictionary) -> void:
 	if not accepted["accepted"]:
 		return
 	_collector_failure_streak = 0
+	if _source_mode == SOURCE_REAL:
+		_collector_recovery_attempts = 0
 	_garden.reconcile_processes(_registry.get_records())
 	_refresh_status()
 	_refresh_details()

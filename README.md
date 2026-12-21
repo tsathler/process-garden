@@ -4,6 +4,8 @@
 
 **Languages:** [English](#english) · [Português](#português)
 
+![Process Garden demo — COZY renderer with active signals and ProcessSignals details panel](docs/synthetic-life/captures/process-garden-demo.gif)
+
 ## English
 
 Process Garden turns local process activity into creatures in a bioluminescent

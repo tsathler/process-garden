@@ -50,13 +50,13 @@ static func validate_data(value: Variant) -> Dictionary:
 		if not data.has(field):
 			return _failure("snapshot", "Snapshot is missing '%s'." % field)
 
-	if not _is_integer(data["schema_version"], 0) or int(data["schema_version"]) != 1:
+	if not is_integer(data["schema_version"], 0) or int(data["schema_version"]) != 1:
 		return _failure("snapshot", "Unsupported schema_version; expected 1.")
-	if not _is_integer(data["sequence"], 1):
+	if not is_integer(data["sequence"], 1):
 		return _failure("snapshot", "sequence must be a positive integer.")
-	if not _is_integer(data["interval_ms"], 1):
+	if not is_integer(data["interval_ms"], 1):
 		return _failure("snapshot", "interval_ms must be a positive integer.")
-	if not _is_integer(data["skipped_count"], 0):
+	if not is_integer(data["skipped_count"], 0):
 		return _failure("snapshot", "skipped_count must be a non-negative integer.")
 	if typeof(data["status"]) != TYPE_STRING or not ["ok", "partial"].has(data["status"]):
 		return _failure("snapshot", "status must be 'ok' or 'partial'.")
@@ -80,22 +80,22 @@ static func validate_data(value: Variant) -> Dictionary:
 					"snapshot", "processes[%d] is missing '%s'." % [index, field]
 				)
 
-		if not _is_integer(process["pid"], 0):
+		if not is_integer(process["pid"], 0):
 			return _failure(
 				"snapshot", "processes[%d].pid must be a non-negative integer." % index
 			)
-		if not _is_number(process["create_time"]) or not is_finite(float(process["create_time"])):
+		if not is_number(process["create_time"]) or not is_finite(float(process["create_time"])):
 			return _failure("snapshot", "processes[%d].create_time must be finite." % index)
 		if typeof(process["name"]) != TYPE_STRING:
 			return _failure("snapshot", "processes[%d].name must be text." % index)
 		var cpu: Variant = process["cpu_percent"]
 		if cpu != null and (
-			not _is_number(cpu) or not is_finite(float(cpu)) or float(cpu) < 0.0
+			not is_number(cpu) or not is_finite(float(cpu)) or float(cpu) < 0.0
 		):
 			return _failure(
 				"snapshot", "processes[%d].cpu_percent must be null or finite and non-negative." % index
 			)
-		if not _is_integer(process["memory_rss_bytes"], 0):
+		if not is_integer(process["memory_rss_bytes"], 0):
 			return _failure(
 				"snapshot", "processes[%d].memory_rss_bytes must be a non-negative integer." % index
 			)
@@ -127,12 +127,12 @@ static func identity_key(process: Dictionary) -> String:
 	return "%d|%.17f" % [int(process["pid"]), float(process["create_time"])]
 
 
-static func _is_number(value: Variant) -> bool:
+static func is_number(value: Variant) -> bool:
 	return typeof(value) == TYPE_INT or typeof(value) == TYPE_FLOAT
 
 
-static func _is_integer(value: Variant, minimum: int) -> bool:
-	if not _is_number(value):
+static func is_integer(value: Variant, minimum: int) -> bool:
+	if not is_number(value):
 		return false
 	var number := float(value)
 	return (

@@ -1,6 +1,8 @@
 extends SceneTree
 
 const Parser = preload("res://scripts/snapshot_parser.gd")
+const SignalsParserScript = preload("res://scripts/signals_parser.gd")
+const SignalsClientScript = preload("res://scripts/signals_client.gd")
 const Registry = preload("res://scripts/process_registry.gd")
 const Selector = preload("res://scripts/process_selector.gd")
 const CreatureVisualScript = preload("res://scripts/creature_visual.gd")
@@ -50,6 +52,8 @@ func _run() -> void:
 	_test_add_persist_remove_and_pid_reuse()
 	_test_repeat_and_partial_preserve_processes()
 	_test_restart_and_freshness()
+	_test_signals_parser_and_client()
+	await _test_garden_signals_identity_and_fallback()
 	print("Godot tests: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -1779,6 +1783,105 @@ func _test_restart_and_freshness() -> void:
 	registry.update_connection_state(3018.0, 18000)
 	_check(registry.connection_state == Registry.STATE_DISCONNECTED, "freshness becomes disconnected")
 	_check(registry.get_tracked_count() == 1, "disconnection does not remove the last process snapshot")
+
+
+func _test_signals_parser_and_client() -> void:
+	var payload := {
+		"schema_version": 1,
+		"sequence": 7,
+		"processes": [
+			{
+				"pid": 123,
+				"create_time": 100.5,
+				"anomaly_score": 0.82,
+				"signals": [
+					{"kind": "cpu_spike"},
+					{"kind": "cpu_spike"},
+					{"kind": "unknown_kind"},
+				],
+			}
+		],
+	}
+	var parsed: Dictionary = SignalsParserScript.parse_text(JSON.stringify(payload))
+	_check(parsed["ok"], "valid signals payload accepted")
+	var expected_key := Parser.identity_key({"pid": 123, "create_time": 100.5})
+	_check(parsed["signals"].has(expected_key), "signals keyed by (pid, create_time)")
+	var entry: Dictionary = parsed["signals"][expected_key]
+	_check(is_equal_approx(float(entry["anomaly_score"]), 0.82), "anomaly_score preserved")
+	_check(entry["signal_kinds"] == ["cpu_spike"], "signal kinds deduplicated and filtered")
+
+	var bad_score := payload.duplicate(true)
+	bad_score["processes"][0]["anomaly_score"] = 1.5
+	_check(not SignalsParserScript.validate_data(bad_score)["ok"], "out-of-range anomaly_score rejected")
+	_check(not SignalsParserScript.parse_text("{")["ok"], "invalid signals JSON rejected")
+	_check(not SignalsParserScript.parse_text("")["ok"], "empty signals payload rejected")
+
+	var client := SignalsClientScript.new() as SignalsClient
+	_check(
+		client.set_endpoint_from_snapshot_url("http://127.0.0.1:49152/v1/snapshot"),
+		"signals client derives dynamic loopback endpoint from snapshot URL"
+	)
+	_check(
+		client.endpoint_url == "http://127.0.0.1:49152/v1/signals",
+		"derived signals URL matches /v1/signals on same port"
+	)
+	_check(
+		not client.set_endpoint_url("http://example.com:8765/v1/signals"),
+		"signals client rejects non-loopback endpoint"
+	)
+	_check(
+		not client.set_endpoint_from_snapshot_url("http://127.0.0.1:8765/other"),
+		"signals client rejects non-snapshot base URL"
+	)
+	client.free()
+
+
+func _test_garden_signals_identity_and_fallback() -> void:
+	var controller := GardenControllerScript.new() as GardenController
+	var creature_layer := Node2D.new()
+	creature_layer.name = "Creatures"
+	controller.add_child(creature_layer)
+	root.add_child(controller)
+	await process_frame
+
+	var original := _proc(55, 10.0, 20.0, 4096)
+	var original_key := Parser.identity_key(original)
+	controller.reconcile_processes([original])
+	var creature := controller.get_creature(original_key)
+	_check(creature != null, "original process creature exists")
+	_check(is_equal_approx(creature.anomaly_score, 0.0), "default anomaly_score is 0.0")
+
+	var signals := {
+		original_key: {
+			"anomaly_score": 0.9,
+			"signal_kinds": ["rss_growth"],
+		}
+	}
+	controller.apply_signals(signals)
+	_check(is_equal_approx(creature.anomaly_score, 0.9), "signal anomaly_score applied to matching identity")
+	_check(creature.signal_kinds == ["rss_growth"], "signal kind applied to matching identity")
+
+	var reused := _proc(55, 20.0, 20.0, 4096)
+	var reused_key := Parser.identity_key(reused)
+	controller.reconcile_processes([reused])
+	var reused_creature := controller.get_creature(reused_key)
+	_check(reused_creature != null, "reused PID creature created for new create_time")
+	_check(is_equal_approx(reused_creature.anomaly_score, 0.0), "reused PID does not inherit previous signal")
+	_check(reused_creature.signal_kinds.is_empty(), "reused PID starts with empty signal kinds")
+
+	controller.apply_signals({
+		reused_key: {
+			"anomaly_score": 0.75,
+			"signal_kinds": ["cpu_spike"],
+		}
+	})
+	_check(is_equal_approx(reused_creature.anomaly_score, 0.75), "new identity receives its own signal")
+	controller.clear_signals()
+	_check(is_equal_approx(reused_creature.anomaly_score, 0.0), "clear_signals resets anomaly_score for neutral/DEMO mode")
+	_check(reused_creature.signal_kinds.is_empty(), "clear_signals clears active signal kinds")
+
+	controller.queue_free()
+	await process_frame
 
 
 func _snapshot(sequence: int, collected_unix: float, status: String, processes: Array) -> Dictionary:

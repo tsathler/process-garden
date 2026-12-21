@@ -20,6 +20,7 @@ var _selector: ProcessSelector
 var _creature_layer: Node2D
 var _creatures: Dictionary = {}
 var _latest_processes: Array[Dictionary] = []
+var _latest_signals: Dictionary = {}
 var _separation_creatures: Array[ProcessCreature] = []
 var _separation_forces: Array[Vector2] = []
 var _separation_radii: Array[float] = []
@@ -71,6 +72,36 @@ func reconcile_processes(processes: Array[Dictionary]) -> void:
 	if profiling_enabled:
 		_last_profile_usec["process_copy_usec"] = Time.get_ticks_usec() - copy_start_usec
 	_reconcile_latest()
+
+
+func apply_signals(signals_by_identity: Dictionary) -> void:
+	_latest_signals = signals_by_identity.duplicate(true)
+	for identity in _creatures:
+		_apply_signal_to_creature(str(identity), _creatures[identity] as ProcessCreature)
+
+
+func clear_signals() -> void:
+	_latest_signals.clear()
+	for identity in _creatures:
+		var creature := _creatures[identity] as ProcessCreature
+		if creature != null:
+			creature.set_signal_state(0.0, [])
+
+
+func _apply_signal_to_creature(identity: String, creature: ProcessCreature) -> void:
+	if creature == null:
+		return
+	var entry: Variant = _latest_signals.get(identity)
+	if typeof(entry) != TYPE_DICTIONARY:
+		creature.set_signal_state(0.0, [])
+		return
+	var data: Dictionary = entry
+	var kinds: Array[String] = []
+	var raw_kinds: Variant = data.get("signal_kinds", [])
+	if typeof(raw_kinds) == TYPE_ARRAY:
+		for item in raw_kinds:
+			kinds.append(str(item))
+	creature.set_signal_state(float(data.get("anomaly_score", 0.0)), kinds)
 
 
 func get_creature_count() -> int:
@@ -144,6 +175,7 @@ func set_visual_renderer(mode: String) -> bool:
 
 func clear_for_source_change() -> void:
 	_latest_processes.clear()
+	_latest_signals.clear()
 	_is_reconciling = false
 	_set_selected_identity("")
 	for identity in _creatures.keys():
@@ -278,6 +310,7 @@ func _reconcile_latest() -> void:
 			if creature.state == ProcessCreature.State.DESPAWNING:
 				creature.cancel_despawn()
 			creature.set_process_record(desired[identity], identity)
+			_apply_signal_to_creature(str(identity), creature)
 		else:
 			creature.begin_despawn()
 
@@ -308,6 +341,7 @@ func _reconcile_latest() -> void:
 		_creature_layer.add_child(creature)
 		_creatures[identity] = creature
 		creature.set_process_record(process, identity)
+		_apply_signal_to_creature(identity, creature)
 		creature.configure_habitat(placement["profile"], placement["position"])
 		if not creature.set_visual_renderer(visual_renderer):
 			visual_renderer = ProcessCreature.RENDERER_LEGACY

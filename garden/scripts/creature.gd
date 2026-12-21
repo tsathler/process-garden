@@ -26,6 +26,8 @@ var process_name := ""
 var process_pid := 0
 var cpu_percent: Variant = null
 var memory_rss_bytes := 0
+var anomaly_score := 0.0
+var signal_kinds: Array[String] = []
 var species: int = SpriteLibrary.Species.WISP
 var state := State.SPAWNING
 var movement_bounds := Rect2(Vector2(20.0, 88.0), Vector2(600.0, 224.0))
@@ -113,7 +115,11 @@ func set_selected(value: bool) -> void:
 func set_visual_renderer(mode: String) -> bool:
 	if mode != RENDERER_LEGACY and mode != RENDERER_COZY_MYSTIC and mode != RENDERER_SYNTHETIC_LIFE:
 		return false
-	if mode == visual_renderer and (mode == RENDERER_LEGACY or _cozy_visual != null):
+	if mode == visual_renderer and (
+		mode == RENDERER_LEGACY
+		or (mode == RENDERER_COZY_MYSTIC and _cozy_visual != null)
+		or (mode == RENDERER_SYNTHETIC_LIFE and _synthetic_visual != null)
+	):
 		return true
 	if mode == RENDERER_COZY_MYSTIC and not SpriteLibrary.load_all():
 		push_error("Cozy Mystic renderer unavailable; retaining LEGACY renderer")
@@ -228,6 +234,19 @@ func set_process_record(record: Dictionary, identity: String) -> void:
 		_synthetic_visual.set_metrics(cpu_percent, memory_rss_bytes)
 	_target_activity = _activity_from_cpu(cpu_percent, process_pid)
 	_target_ram_scale = _scale_for_memory(memory_rss_bytes)
+
+
+func set_signal_state(score: float, kinds: Array[String]) -> void:
+	var next_score := clampf(score, 0.0, 1.0) if is_finite(score) else 0.0
+	var next_kinds: Array[String] = []
+	for kind in kinds:
+		if not next_kinds.has(kind):
+			next_kinds.append(kind)
+	if is_equal_approx(anomaly_score, next_score) and signal_kinds == next_kinds:
+		return
+	anomaly_score = next_score
+	signal_kinds = next_kinds
+	_refresh_visuals()
 
 
 func advance_simulation(delta: float) -> void:
@@ -361,6 +380,8 @@ func _reset_for_identity(identity: String) -> void:
 	_territory_center = position
 	_separation_target = Vector2.ZERO
 	_separation_level = Vector2.ZERO
+	anomaly_score = 0.0
+	signal_kinds.clear()
 	is_selected = false
 	state = State.SPAWNING
 	_start_spawn_tween(0.0, _animation_generation)
@@ -632,20 +653,50 @@ func _refresh_visuals() -> void:
 	_visual.position = Vector2(0.0, visual_y)
 	var glow_wave := sin(_breath_phase * _species_glow_frequency())
 	var brightness := 0.94 + (glow_wave + 1.0) * _species_glow_strength() + _activity_level * 0.08
-	_visual.self_modulate = Color(brightness, brightness, brightness, _transition_progress)
+	var tint := _signal_modulate(brightness)
+	_visual.self_modulate = tint
 	if _cozy_visual != null:
 		_cozy_visual.position = _visual.position
 		_cozy_visual.rotation = _visual.rotation
 		_cozy_visual.scale = _visual.scale * (CozyMysticVisual.DISPLAY_SIZE / float(SpriteLibrary.FRAME_SIZE))
-		_cozy_visual.modulate = Color(brightness, brightness, brightness, _transition_progress)
+		_cozy_visual.modulate = tint
 		_cozy_visual.set_activity(_activity_level)
 	if _synthetic_visual != null:
 		_synthetic_visual.position = _visual.position
 		_synthetic_visual.rotation = _visual.rotation
 		_synthetic_visual.scale = _visual.scale * 0.32
-		_synthetic_visual.modulate = Color(brightness, brightness, brightness, _transition_progress)
-		_synthetic_visual.set_metrics(cpu_percent, memory_rss_bytes)
+		_synthetic_visual.modulate = tint
 	_set_selection_visual(is_selected)
+
+
+func _signal_modulate(brightness: float) -> Color:
+	if anomaly_score <= 0.0:
+		return Color(brightness, brightness, brightness, _transition_progress)
+	var has_cpu := signal_kinds.has("cpu_spike")
+	var has_rss := signal_kinds.has("rss_growth")
+	var pulse_frequency := 3.5 if has_cpu else 1.2
+	var pulse := (sin(_breath_phase * pulse_frequency) + 1.0) * 0.5
+	var intensity := anomaly_score * (0.35 + 0.65 * pulse)
+	if has_cpu:
+		return Color(
+			brightness + 0.18 * intensity,
+			maxf(brightness - 0.06 * intensity, 0.0),
+			maxf(brightness - 0.10 * intensity, 0.0),
+			_transition_progress
+		)
+	if has_rss:
+		return Color(
+			brightness + 0.08 * intensity,
+			maxf(brightness - 0.04 * intensity, 0.0),
+			brightness + 0.16 * intensity,
+			_transition_progress
+		)
+	return Color(
+		brightness + 0.12 * intensity,
+		brightness + 0.10 * intensity,
+		brightness + 0.04 * intensity,
+		_transition_progress
+	)
 
 
 func _apply_renderer_visibility() -> void:

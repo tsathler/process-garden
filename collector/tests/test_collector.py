@@ -130,6 +130,23 @@ def test_exited_process_instances_are_released_from_cpu_state():
     assert collector._cpu_processes == {}
 
 
+def test_transient_read_error_retains_cpu_baseline_during_partial_snapshot():
+    proc = FakeProcess(10, 100.5, cpu=25.0)
+    fake = FakePsutil([proc])
+    collector = ProcessCollector(psutil_module=fake)
+    collector.collect()
+
+    proc.fail_at = "memory_info"
+    partial = collector.collect()
+    assert partial.status == "partial"
+    assert partial.processes == []
+
+    proc.fail_at = None
+    recovered = collector.collect()
+    assert recovered.status == "ok"
+    assert recovered.processes[0].cpu_percent == 25.0
+
+
 def test_metrics_update_on_each_sample():
     proc = FakeProcess(4, 50, cpu=12.5, rss=2048)
     collector = ProcessCollector(interval_seconds=1.25, psutil_module=FakePsutil([proc]))

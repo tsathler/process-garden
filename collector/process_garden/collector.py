@@ -24,6 +24,7 @@ SCHEMA_VERSION = 1
 MAX_SAFE_JSON_INTEGER = 9_007_199_254_740_991
 MIN_INTERVAL_SECONDS = 0.001
 MAX_INTERVAL_SECONDS = min(threading.TIMEOUT_MAX, MAX_SAFE_JSON_INTEGER / 1000.0)
+CPU_HANDLE_GRACE_SAMPLES = 30
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +71,7 @@ class ProcessCollector:
         self._psutil = psutil_module
         self._sequence = 0
         self._cpu_processes: dict[tuple[int, float], Any] = {}
+        self._cpu_last_seen: dict[tuple[int, float], int] = {}
 
     @property
     def interval_seconds(self) -> float:
@@ -141,10 +143,25 @@ class ProcessCollector:
             ):
                 skipped += 1
 
-        self._cpu_processes = {
-            identity: process for identity, process in cpu_processes.items() if identity in seen
-        }
         self._sequence += 1
+        next_processes: dict[tuple[int, float], Any] = {}
+        next_last_seen: dict[tuple[int, float], int] = {}
+        for identity, process in cpu_processes.items():
+            if identity in seen:
+                next_processes[identity] = process
+                next_last_seen[identity] = self._sequence
+        if skipped:
+            # Keep handles across transient read errors during partial snapshots
+            # so the next healthy tick does not reset CPU percent to None.
+            for identity, process in self._cpu_processes.items():
+                if identity in next_processes:
+                    continue
+                last_seen = self._cpu_last_seen[identity]
+                if (self._sequence - last_seen) < CPU_HANDLE_GRACE_SAMPLES:
+                    next_processes[identity] = process
+                    next_last_seen[identity] = last_seen
+        self._cpu_processes = next_processes
+        self._cpu_last_seen = next_last_seen
         return Snapshot(
             schema_version=SCHEMA_VERSION,
             sequence=self._sequence,

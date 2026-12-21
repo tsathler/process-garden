@@ -55,6 +55,7 @@ class _SnapshotRequestHandler(BaseHTTPRequestHandler):
     server_version = "ProcessGarden"
     sys_version = ""
     protocol_version = "HTTP/1.0"
+    timeout = 2.0
 
     def do_GET(self) -> None:
         if self.path not in (SNAPSHOT_PATH, SIGNALS_PATH):
@@ -96,13 +97,30 @@ class _SnapshotRequestHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self) -> None:
+        self._drain_small_body()
         self._send_error(HTTPStatus.METHOD_NOT_ALLOWED, "method_not_allowed")
 
     def do_PUT(self) -> None:
+        self._drain_small_body()
         self._send_error(HTTPStatus.METHOD_NOT_ALLOWED, "method_not_allowed")
 
     def do_DELETE(self) -> None:
+        self._drain_small_body()
         self._send_error(HTTPStatus.METHOD_NOT_ALLOWED, "method_not_allowed")
+
+    def _drain_small_body(self) -> None:
+        raw_length = self.headers.get("Content-Length")
+        if raw_length is None:
+            return
+        try:
+            length = int(raw_length)
+        except ValueError:
+            return
+        if 0 < length <= 65_536:
+            try:
+                self.rfile.read(length)
+            except OSError:
+                return
 
     def _send_error(self, status: HTTPStatus, code: str) -> None:
         body = json.dumps({"error": code}, separators=(",", ":")).encode("ascii")

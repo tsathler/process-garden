@@ -164,7 +164,7 @@ static func _parse_utc_timestamp(value: Variant) -> Dictionary:
 	if decimal_index >= 0:
 		fraction = date_time.substr(decimal_index + 1)
 		date_time = date_time.substr(0, decimal_index)
-		if fraction.is_empty() or fraction.length() > 6 or not _is_digits(fraction):
+		if fraction.is_empty() or fraction.length() > 6 or not is_digits(fraction):
 			return _failure("snapshot", "collected_at has an invalid fractional second.")
 
 	if (
@@ -174,12 +174,12 @@ static func _parse_utc_timestamp(value: Variant) -> Dictionary:
 		or date_time[10] != "T"
 		or date_time[13] != ":"
 		or date_time[16] != ":"
-		or not _is_digits(date_time.substr(0, 4))
-		or not _is_digits(date_time.substr(5, 2))
-		or not _is_digits(date_time.substr(8, 2))
-		or not _is_digits(date_time.substr(11, 2))
-		or not _is_digits(date_time.substr(14, 2))
-		or not _is_digits(date_time.substr(17, 2))
+		or not is_digits(date_time.substr(0, 4))
+		or not is_digits(date_time.substr(5, 2))
+		or not is_digits(date_time.substr(8, 2))
+		or not is_digits(date_time.substr(11, 2))
+		or not is_digits(date_time.substr(14, 2))
+		or not is_digits(date_time.substr(17, 2))
 	):
 		return _failure("snapshot", "collected_at must be an ISO 8601 UTC timestamp.")
 
@@ -216,7 +216,7 @@ static func _days_in_month(year: int, month: int) -> int:
 	return MONTH_LENGTHS[month - 1]
 
 
-static func _is_digits(value: String) -> bool:
+static func is_digits(value: String) -> bool:
 	if value.is_empty():
 		return false
 	for index in range(value.length()):

@@ -1941,9 +1941,11 @@ func _test_garden_signals_identity_and_fallback() -> void:
 		}
 	})
 	_check(is_equal_approx(reused_creature.anomaly_score, 0.75), "new identity receives its own signal")
-	controller.clear_signals()
-	_check(is_equal_approx(reused_creature.anomaly_score, 0.0), "clear_signals resets anomaly_score for neutral/DEMO mode")
-	_check(reused_creature.signal_kinds.is_empty(), "clear_signals clears active signal kinds")
+
+	reused_creature.set_process_record(_proc(55, 20.0, 75.0, 1_073_741_824), reused_key)
+	_check(reused_creature.set_visual_renderer(ProcessCreature.RENDERER_SYNTHETIC_LIFE), "synthetic renderer initializes on creature")
+	_check(reused_creature._synthetic_visual._target_activity > 0.0, "synthetic renderer receives initial CPU metric")
+	_check(reused_creature._synthetic_visual._target_mass_scale > ProcessCreature.MIN_RAM_SCALE, "synthetic renderer receives initial RAM metric")
 
 	controller.queue_free()
 	await process_frame

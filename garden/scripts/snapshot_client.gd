@@ -137,19 +137,10 @@ func _is_allowed_endpoint(url: String) -> bool:
 	if path_index <= 0 or remainder.substr(path_index) != _expected_suffix():
 		return false
 	var port_text := remainder.substr(0, path_index)
-	if not _is_digits(port_text):
+	if not SnapshotParserScript.is_digits(port_text):
 		return false
 	var port := int(port_text)
 	return port > 0 and port <= 65535
-
-
-func _is_digits(value: String) -> bool:
-	if value.is_empty():
-		return false
-	for index in range(value.length()):
-		if value[index] < "0" or value[index] > "9":
-			return false
-	return true
 
 
 func _report_invalid_endpoint() -> void:

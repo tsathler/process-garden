@@ -135,6 +135,7 @@ func set_visual_renderer(mode: String) -> bool:
 			return false
 	if mode == RENDERER_SYNTHETIC_LIFE and _synthetic_visual != null:
 		_synthetic_visual.set_species(species)
+		_synthetic_visual.set_metrics(cpu_percent, memory_rss_bytes)
 	visual_renderer = mode
 	_apply_renderer_visibility()
 	_refresh_visuals()
@@ -613,7 +614,7 @@ func _activity_from_cpu(value: Variant, pid: int) -> float:
 	var cpu := float(value)
 	if not is_finite(cpu) or cpu <= 1.0:
 		return 0.0
-	return clampf(cpu / 60.0, 0.0, 1.0)
+	return clampf(cpu / SyntheticVisualScript.CPU_MAX_PERCENT, 0.0, 1.0)
 
 
 func _scale_for_memory(memory_bytes: int) -> float:
@@ -621,8 +622,10 @@ func _scale_for_memory(memory_bytes: int) -> float:
 
 
 static func scale_for_memory_bytes(memory_bytes: int) -> float:
-	var memory_mib := maxf(float(memory_bytes) / 1_048_576.0, 0.0)
-	var normalized := log(1.0 + memory_mib / 16.0) / log(1.0 + 2048.0 / 16.0)
+	var memory_clamped := clampf(float(memory_bytes), 0.0, SyntheticVisualScript.RAM_PREVIEW_MAX_BYTES)
+	var normalized := log(1.0 + memory_clamped / 33_554_432.0) / log(
+		1.0 + SyntheticVisualScript.RAM_PREVIEW_MAX_BYTES / 33_554_432.0
+	)
 	return lerpf(MIN_RAM_SCALE, MAX_RAM_SCALE, clampf(normalized, 0.0, 1.0))
 
 

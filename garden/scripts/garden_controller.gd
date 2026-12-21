@@ -80,14 +80,6 @@ func apply_signals(signals_by_identity: Dictionary) -> void:
 		_apply_signal_to_creature(str(identity), _creatures[identity] as ProcessCreature)
 
 
-func clear_signals() -> void:
-	_latest_signals.clear()
-	for identity in _creatures:
-		var creature := _creatures[identity] as ProcessCreature
-		if creature != null:
-			creature.set_signal_state(0.0, [])
-
-
 func _apply_signal_to_creature(identity: String, creature: ProcessCreature) -> void:
 	if creature == null:
 		return

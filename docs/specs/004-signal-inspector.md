@@ -23,5 +23,5 @@ Fora de escopo:
 
 1. Python (`ruff check .`, `ruff format --check .`, `pytest`) e as 5 suítes do Godot 4.7.2 seguem passando.
 2. Trocar de criatura ou reusar PID com outro `create_time` mostra só os dados da identidade atual.
-3. Em `DEMO` ou após `clear_signals()`, volta ao estado neutro sem vazar texto antigo.
+3. Em `DEMO` ou após `clear_for_source_change()`, volta ao estado neutro sem vazar texto antigo.
 4. Teste automatizado em `garden/tests/run_tests.gd`.

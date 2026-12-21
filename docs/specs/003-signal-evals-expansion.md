@@ -1,6 +1,6 @@
 # Spec 003 — Expansion of Deterministic Signal Evals
 
-**Status:** Approved  
+**Status:** Implemented  
 **Scope:** `docs/specs/003-signal-evals-expansion.md` and `collector/tests/test_signals_evals.py` only.  
 **Out of scope:** No changes to `collector/process_garden/`, `garden/`, `packaging/windows/`, `pyproject.toml`, `uv.lock`, `GET /v1/snapshot`, or `GET /v1/signals`.
 

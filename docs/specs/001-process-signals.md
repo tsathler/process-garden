@@ -1,6 +1,6 @@
 # Spec 001 — Deterministic Process Signals (`GET /v1/signals`)
 
-**Status:** Approved for Phase 1 implementation  
+**Status:** Implemented  
 **Scope:** `collector/` only (no changes to `garden/` or the `/v1/snapshot` contract)
 
 ## 1. Objective and Non-Scope
@@ -30,8 +30,9 @@ and existing `psutil` runtime dependency.
   tracking and excluded from CPU statistics.
 - **Pruning (churn):** When processing a snapshot with `status == "ok"`,
   identities absent from that snapshot are removed. When `status == "partial"`,
-  absent identities are retained (matching `ProcessRegistry` semantics in
-  `docs/e01-contract.md`).
+  absent identities are retained briefly but pruned once absent for
+  `>= window_size` consecutive snapshots to bound memory on restricted Windows
+  hosts.
 
 ## 3. Statistical Detection
 
@@ -79,7 +80,8 @@ Shares all protections of `GET /v1/snapshot`:
 - Bound exclusively to `127.0.0.1`.
 - Read-only `GET` only (`405` for write methods, `Allow: GET`).
 - No request body (`400` if `Transfer-Encoding` or non-zero `Content-Length`).
-- Shared rate limit (`429`), concurrency cap (`503`), and `1 MiB` response cap
+- Independent per-path token-bucket rate limit (10 req/s, burst 8, `429`),
+  shared concurrency cap (`503`), and `1 MiB` response cap
   (`503` with `{"error":"signals_too_large"}`).
 - Updated atomically with the snapshot in the collector background thread. If
   collection fails, both the last valid snapshot and last valid signals report

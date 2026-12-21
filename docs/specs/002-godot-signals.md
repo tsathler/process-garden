@@ -1,39 +1,37 @@
-# Spec 002 — Consumo Assíncrono de `/v1/signals` e Sinais no Godot
+# Spec 002: consumo assíncrono de `/v1/signals` e sinais no Godot
 
-**Status:** Approved for Phase 2 implementation  
-**Escopo:** `garden/` (cliente Godot 4.7.2) e documentação da spec; sem mudanças no contrato de `GET /v1/snapshot` ou `GET /v1/signals`
+**Status:** Implemented  
+**Escopo:** `garden/` (Godot 4.7.2) e esta spec. Sem mudanças nos contratos de `GET /v1/snapshot` e `GET /v1/signals`.
 
-## 1. Objetivo e Não-escopo
+## 1. Objetivo e fora de escopo
 
-**Objetivo:** Permitir que o cliente Godot consuma `GET /v1/signals` em loopback de forma não bloqueante no modo `REAL` e reflita o estado de anomalia (`anomaly_score` e tipos de sinal `cpu_spike` / `rss_growth`) nas criaturas visíveis, mantendo a estabilidade do frame rate e o teto de 30 criaturas.
+Fazer o cliente Godot ler `GET /v1/signals` em loopback sem travar a tela no modo `REAL`, refletindo `anomaly_score`, `cpu_spike` e `rss_growth` nas criaturas visíveis sem mexer no teto de 30.
 
-**Não-escopo:**
-- Nenhuma alteração em `collector/`, `packaging/windows/`, `GET /v1/snapshot` ou `GET /v1/signals`.
-- Nenhuma chamada a LLM ou inferência pesada dentro do loop `_process` / `_physics_process`.
-- Nenhuma mudança nos modos `DEMO` (50, 150, 300, 500 processos) além de tratar ausência de sinais de forma limpa/neutra.
-- Nenhuma alteração no limite visual máximo de 30 criaturas exibidas.
+Fora de escopo:
+- Mudanças em `collector/`, `packaging/windows/`, `/v1/snapshot` ou `/v1/signals`.
+- LLM ou conta pesada dentro de `_process` / `_physics_process`.
+- Alterar os cenários `DEMO` (50, 150, 300, 500 processos), além de mantê-los no estado neutro.
+- Passar de 30 criaturas exibidas.
 
-## 2. Consumo Não Bloqueante de `/v1/signals`
+## 2. Como o polling funciona
 
-- **Alvo e transporte:** apenas `127.0.0.1` (mesma porta/base do endpoint de snapshot), via `SignalsClient` com `HTTPRequest` assíncrono (`use_threads = true`, uma requisição em voo por vez, `body_size_limit = 1 MiB`, `max_redirects = 0`, timeout de 3s).
-- **Defasagem de polling:** atraso inicial de `0.5s` em relação ao `SnapshotClient` para evitar colisão com o rate limit de `0.1s` do coletor.
-- **Correlação de identidade:** cruzar entradas de `processes` pelo par `(pid, create_time)` usando `SnapshotParser.identity_key()`.
-- **Resiliência e fallback:**
-  - Se `GET /v1/signals` falhar, retornar erro HTTP (`4xx`/`5xx`), estourar limite ou vier vazio/inválido: preservar os últimos sinais válidos conhecidos (ou estado neutro `0.0` / sem sinais ativos se nunca recebido) sem derrubar `/v1/snapshot` nem interromper a renderização.
-  - Em modo `DEMO` ou quando o coletor não expõe sinais: polling desabilitado e criaturas em estado normal (`anomaly_score = 0.0`, sem sinais ativos) sem erros de rede.
+- Só `127.0.0.1`, na mesma porta do `/v1/snapshot`, via `SignalsClient` herdando de `SnapshotClient` (`HTTPRequest` com `use_threads = true`, uma requisição por vez, limite de 1 MiB, `max_redirects = 0` e timeout de 3s).
+- Atraso inicial de `0.5s` em relação ao `SnapshotClient` só para escalonar as requisições locais.
+- A correlação usa o par `(pid, create_time)` via `SnapshotParser.identity_key()`.
+- Se `/v1/signals` falhar, der timeout, erro HTTP, vier vazio ou inválido, o cliente mantém os últimos sinais válidos (ou `0.0` se nunca recebeu) e não afeta `/v1/snapshot` nem a renderização.
+- Em `DEMO`, o polling fica desligado e as criaturas ficam neutras (`anomaly_score = 0.0`).
 
-## 3. Representação Visual nas Criaturas
+## 3. Efeito visual nas criaturas
 
-- **Dados por criatura:** `anomaly_score` (`float` em `[0.0, 1.0]`, padrão `0.0`) e `signal_kinds: Array[String]` (`cpu_spike`, `rss_growth`).
-- **Reset por identidade:** `_reset_for_identity()` zera `anomaly_score` e `signal_kinds` para garantir que reutilização de PID com outro `create_time` nunca herde sinais antigos.
-- **Comportamento visual:**
-  - `anomaly_score == 0.0`: aparência base atual preservada (`LEGACY`, `COZY` e `SYNTHETIC_LIFE`).
-  - `anomaly_score > 0.0`: modulação leve e determinística via `Color` (`self_modulate` / `modulate`) e pulso proporcional ao `anomaly_score`, distinguindo `cpu_spike` (pulso mais rápido e quente) de `rss_growth` (pulso mais lento em tom violeta), sem nós extras nem shaders.
-  - Não altera seleção, registro do `ProcessRegistry` ou teto de 30 criaturas.
+- Cada criatura guarda `anomaly_score` (`0.0` a `1.0`) e `signal_kinds: Array[String]` (`cpu_spike`, `rss_growth`).
+- `_reset_for_identity()` zera esses campos. Se um PID for reutilizado com outro `create_time`, ele não herda sinais antigos.
+- Com `anomaly_score == 0.0`, o visual fica idêntico ao base em `LEGACY`, `COZY` e `SYNTHETIC_LIFE`.
+- Com `anomaly_score > 0.0`, muda só a cor (`self_modulate` / `modulate`) e o pulso: mais rápido e quente para `cpu_spike`, mais lento e violeta para `rss_growth`. Sem nós extras nem shaders.
+- Não mexe em seleção, `ProcessRegistry` nem no limite de 30 criaturas.
 
-## 4. Critérios de Aceite e Compatibilidade
+## 4. Critérios de aceite
 
-1. Importação headless e todas as 5 suítes existentes do Godot continuam passando.
-2. Falha ou indisponibilidade de `/v1/signals` não trava o loop do Godot nem invalida snapshots de `/v1/snapshot`.
-3. Sinais aplicam-se apenas ao mesmo `(pid, create_time)`; reutilização de `pid` com outro `create_time` não herda sinais antigos.
-4. Cobertura automatizada em `garden/tests/run_tests.gd` para parsing/validação de `/v1/signals`, falha graciosa preservando estado anterior, modo `DEMO` neutro e correspondência estrita `(pid, create_time)`.
+1. Importação headless e as 5 suítes do Godot seguem passando.
+2. Queda ou erro em `/v1/signals` não trava o Godot nem invalida `/v1/snapshot`.
+3. Sinais valem só para o mesmo `(pid, create_time)`.
+4. Testes em `garden/tests/run_tests.gd` cobrindo parsing, fallback sem limpar estado, modo `DEMO` neutro e identidade estrita.

@@ -39,7 +39,7 @@ godot --path garden
 - Do not collect executable paths, command lines, account names, or unrelated metadata.
 - Handle per-process access and lifecycle failures without requiring elevation.
 - Do not filter the collected process set according to future visualization limits.
-- Bind HTTP to `127.0.0.1`; expose read-only snapshot retrieval only.
+- Bind HTTP to `127.0.0.1`; expose read-only snapshot and signal retrieval only.
 - Never accept commands or process-control requests over HTTP.
 
 ## Agent guidance

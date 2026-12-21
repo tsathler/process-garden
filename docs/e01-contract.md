@@ -52,4 +52,4 @@ Connection state is Connecting before the first accepted sample, Connected while
 
 ## Additive endpoint: `GET /v1/signals`
 
-See [`docs/specs/001-process-signals.md`](specs/001-process-signals.md). `GET /v1/signals` is an additive, read-only loopback endpoint sharing the same protections as `GET /v1/snapshot` (1 MiB response cap, 8 concurrent requests, 10 req/s rate limit, no write methods or request bodies). It exposes deterministic in-memory statistical signals derived from collected snapshots without changing the `/v1/snapshot` schema or semantics.
+See [`docs/specs/001-process-signals.md`](specs/001-process-signals.md). `GET /v1/signals` is an additive, read-only loopback endpoint using the same safety limits as `GET /v1/snapshot` (1 MiB response cap, 8 concurrent requests, independent per-path 10 req/s token-bucket rate limit with burst capacity of 8, no write methods or request bodies). It exposes deterministic in-memory statistical signals derived from collected snapshots without changing the `/v1/snapshot` schema or semantics.

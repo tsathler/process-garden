@@ -1,5 +1,7 @@
 # Process Garden — Synthetic Life Sanctuary
 
+[![Python validation](https://github.com/tsathler/process-garden/actions/workflows/python.yml/badge.svg)](https://github.com/tsathler/process-garden/actions/workflows/python.yml)
+
 **Languages:** [English](#english) · [Português](#português)
 
 ## English
@@ -162,31 +164,31 @@ Latest verified local validation (Windows, CPython 3.14.8, Godot 4.7.2):
 
 [↑ English](#english)
 
-O Process Garden transforma a atividade dos processos locais em criaturas num
-jardim de pixel art bioluminescente. Um coletor Python independente lê métricas
-e um cliente Godot as exibe por uma API HTTP somente leitura, limitada ao
-loopback. O MVP atual inclui o modo Synthetic Life e um candidato de lançamento
-para Windows.
+O Process Garden transforma os processos da sua máquina em criaturas num
+jardim de pixel art bioluminescente. Um coletor Python coleta as métricas e o
+cliente Godot desenha tudo lendo uma API HTTP somente leitura em loopback. O
+repositório traz o MVP Synthetic Life e o candidato de build para Windows.
 
 ### Estado atual
 
-O jardim oferece dados reais (REAL) e dados simulados determinísticos (DEMO).
-Synthetic Life é o estilo visual padrão, com seis famílias procedurais: Wisp,
-Beetle, Spore, Crystal, Moth e Larva. LEGACY e COZY continuam disponíveis como
-alternativas. O sistema acompanha todos os processos coletados e mostra até 30
-criaturas; esse limite visual não reduz a coleta nem o registro.
+O jardim roda com dados reais (REAL) ou simulados de forma determinística
+(DEMO). O visual padrão é o Synthetic Life, com seis famílias procedurais:
+Wisp, Beetle, Spore, Crystal, Moth e Larva. LEGACY e COZY continuam no menu
+como fallbacks. Todos os processos coletados são acompanhados, mas a tela
+mostra no máximo 30 criaturas ao mesmo tempo (isso é só um limite visual, não
+corta a coleta nem o registro).
 
-O coletor lê somente PID, horário de criação, nome, percentual de CPU e memória
-RSS. A API atende em `127.0.0.1` com dois endpoints somente leitura:
-`GET /v1/snapshot` (métricas instantâneas) e `GET /v1/signals` (sinais
-estatísticos determinísticos em memória — `cpu_spike` por mediana/MAD e
-`rss_growth` por regressão linear de RSS, sem LLM). No Godot, os sinais
-alimentam o tint sutil das criaturas e a linha `ProcessSignals` no painel de
-detalhes. A primeira amostra de CPU por identidade é `null`.
+O coletor lê apenas PID, horário de criação, nome, CPU e memória RSS. A API
+responde em `127.0.0.1` com duas rotas de leitura: `GET /v1/snapshot` (foto
+atual das métricas) e `GET /v1/signals` (sinais estatísticos em memória, sem
+LLM: `cpu_spike` por mediana/MAD e `rss_growth` por regressão linear de RSS).
+No Godot, esses sinais dão um tint discreto às criaturas anômalas e aparecem na
+linha `ProcessSignals` do painel de detalhes. A primeira amostra de CPU de cada
+identidade vem como `null`.
 
 ### Instalar e executar
 
-Use Python 3.14 e uv para instalar e executar o coletor:
+Use Python 3.14 e uv para instalar e rodar o coletor:
 
 ```sh
 uv sync --locked
@@ -194,20 +196,19 @@ uv run --project . --directory collector python -m process_garden.collector --on
 uv run --project . --directory collector python -m process_garden.api
 ```
 
-No Windows, execute o coletor nativamente para observar processos Windows; no
-WSL/Linux, ele observa processos desse ambiente. Para abrir o jardim, use
-Godot 4.7.2 e execute `godot --path garden`. No aplicativo exportado para
-Windows, o coletor incluído inicia junto com o app.
+No Windows, rode o coletor nativamente para ver processos Windows; no WSL/Linux,
+ele enxerga os processos de lá. Para abrir o jardim, use o Godot 4.7.2 com
+`godot --path garden`. No pacote exportado para Windows, o coletor embutido
+sobe junto com o app.
 
-Os testes Python (**61 passed**, incluindo 8 evals determinísticas), as cinco
-suítes Godot (**1.965 passed, 0 failed**), as validações do pacote Windows e as
-limitações conhecidas estão documentados em
-[docs/README.md](docs/README.md) e
+Os testes Python (61 passaram, contando as 8 evals determinísticas), as cinco
+suítes do Godot (1.965 passaram, 0 falhas), as validações do pacote Windows e
+os limites conhecidos estão em [docs/README.md](docs/README.md) e
 [docs/synthetic-life/FINAL-MVP.md](docs/synthetic-life/FINAL-MVP.md).
 
 ### Documentação
 
-- [docs/README.md](docs/README.md) — índice completo.
-- [docs/e01-contract.md](docs/e01-contract.md) — contratos de `/v1/snapshot` e `/v1/signals`.
+- [docs/README.md](docs/README.md): índice completo.
+- [docs/e01-contract.md](docs/e01-contract.md): contratos de `/v1/snapshot` e `/v1/signals`.
 - Specs SDD: [001](docs/specs/001-process-signals.md) · [002](docs/specs/002-godot-signals.md) · [003](docs/specs/003-signal-evals-expansion.md) · [004](docs/specs/004-signal-inspector.md).
-- [docs/synthetic-life/FINAL-MVP.md](docs/synthetic-life/FINAL-MVP.md) — registro do MVP e benchmarks.
+- [docs/synthetic-life/FINAL-MVP.md](docs/synthetic-life/FINAL-MVP.md): registro do MVP e benchmarks.

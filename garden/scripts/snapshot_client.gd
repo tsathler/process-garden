@@ -38,8 +38,12 @@ func _ready() -> void:
 	_endpoint_is_valid = _is_allowed_endpoint(endpoint_url)
 	if not _endpoint_is_valid:
 		call_deferred("_report_invalid_endpoint")
-	else:
+	elif _should_auto_request():
 		call_deferred("_request_snapshot")
+
+
+func _should_auto_request() -> bool:
+	return true
 
 
 func _exit_tree() -> void:
@@ -108,11 +112,21 @@ func _on_request_completed(
 		request_failed.emit("empty_response", "empty_response_body")
 		return
 
-	var parsed: Dictionary = SnapshotParserScript.parse_body(body)
+	var parsed: Dictionary = _handle_body(body)
 	if not parsed["ok"]:
 		request_failed.emit(str(parsed["category"]), str(parsed["error"]))
 		return
-	snapshot_received.emit(parsed["snapshot"])
+
+
+func _expected_suffix() -> String:
+	return "/v1/snapshot"
+
+
+func _handle_body(body: PackedByteArray) -> Dictionary:
+	var parsed: Dictionary = SnapshotParserScript.parse_body(body)
+	if parsed["ok"]:
+		snapshot_received.emit(parsed["snapshot"])
+	return parsed
 
 
 func _is_allowed_endpoint(url: String) -> bool:
@@ -120,7 +134,7 @@ func _is_allowed_endpoint(url: String) -> bool:
 		return false
 	var remainder := url.substr(LOOPBACK_PREFIX.length())
 	var path_index := remainder.find("/")
-	if path_index <= 0 or remainder.substr(path_index) != "/v1/snapshot":
+	if path_index <= 0 or remainder.substr(path_index) != _expected_suffix():
 		return false
 	var port_text := remainder.substr(0, path_index)
 	if not _is_digits(port_text):
@@ -139,4 +153,4 @@ func _is_digits(value: String) -> bool:
 
 
 func _report_invalid_endpoint() -> void:
-	request_failed.emit("configuration", "endpoint_must_be_loopback_snapshot_url")
+	request_failed.emit("configuration", "endpoint_must_be_loopback_url:%s" % _expected_suffix())

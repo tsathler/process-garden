@@ -3,6 +3,7 @@ extends Control
 const ProcessRegistryScript = preload("res://scripts/process_registry.gd")
 const DemoSnapshotSourceScript = preload("res://scripts/demo_snapshot_source.gd")
 const CollectorProcessManagerScript = preload("res://scripts/collector_process_manager.gd")
+const SignalsClientScript = preload("res://scripts/signals_client.gd")
 
 const SOURCE_REAL := "REAL"
 const SOURCE_DEMO := "DEMO"
@@ -37,6 +38,7 @@ var _demo_seed_input: SpinBox
 var _demo_source: DemoSnapshotSource
 var _collector_manager: CollectorProcessManager
 var _snapshot_client: SnapshotClient
+var _signals_client: SignalsClient
 var _source_mode := SOURCE_REAL
 var _demo_population := 150
 var _demo_seed := 2025
@@ -60,6 +62,11 @@ func _ready() -> void:
 	_snapshot_client = get_node("SnapshotClient") as SnapshotClient
 	_snapshot_client.snapshot_received.connect(_on_snapshot_received)
 	_snapshot_client.request_failed.connect(_on_request_failed)
+	_signals_client = SignalsClientScript.new() as SignalsClient
+	_signals_client.name = "SignalsClient"
+	_signals_client.set_endpoint_from_snapshot_url(_snapshot_client.endpoint_url)
+	_signals_client.signals_received.connect(_on_signals_received)
+	add_child(_signals_client)
 	_collector_manager = CollectorProcessManagerScript.new() as CollectorProcessManager
 	_collector_manager.name = "CollectorProcessManager"
 	add_child(_collector_manager)
@@ -74,6 +81,7 @@ func _ready() -> void:
 	_refresh_status()
 	if _collector_manager.should_manage_bundled_collector():
 		_snapshot_client.set_polling_enabled(false)
+		_signals_client.set_polling_enabled(false)
 		_collector_error = "Starting the bundled local collector…"
 		call_deferred("_start_bundled_collector")
 
@@ -82,7 +90,9 @@ func _start_bundled_collector() -> void:
 	var result: Dictionary = await _collector_manager.launch_and_configure(_snapshot_client)
 	if result.get("ok", false) and _source_mode == SOURCE_REAL:
 		_collector_error = ""
+		_signals_client.set_endpoint_from_snapshot_url(_snapshot_client.endpoint_url)
 		_snapshot_client.set_polling_enabled(true)
+		_signals_client.set_polling_enabled(true)
 	elif result.get("ok", false):
 		_collector_manager.stop_owned_collector()
 	else:
@@ -93,6 +103,8 @@ func _start_bundled_collector() -> void:
 func _recover_bundled_collector() -> void:
 	_collector_recovery_in_progress = true
 	_snapshot_client.set_polling_enabled(false)
+	if _signals_client != null:
+		_signals_client.set_polling_enabled(false)
 	for attempt in range(MAX_COLLECTOR_RECOVERY_ATTEMPTS - _collector_recovery_attempts):
 		if _source_mode != SOURCE_REAL:
 			_collector_recovery_in_progress = false
@@ -109,12 +121,17 @@ func _recover_bundled_collector() -> void:
 			_collector_error = ""
 			_collector_failure_streak = 0
 			_snapshot_client.set_polling_enabled(true)
+			if _signals_client != null:
+				_signals_client.set_endpoint_from_snapshot_url(_snapshot_client.endpoint_url)
+				_signals_client.set_polling_enabled(true)
 			_collector_recovery_in_progress = false
 			_refresh_status()
 			return
 		_collector_error = str(result.get("error", "bundled_collector_recovery_failed · DEMO remains available"))
 	_collector_recovery_in_progress = false
 	_snapshot_client.set_polling_enabled(false)
+	if _signals_client != null:
+		_signals_client.set_polling_enabled(false)
 	_refresh_status()
 
 
@@ -131,6 +148,8 @@ func set_source_mode(mode: String) -> bool:
 		return true
 	var client := get_node("SnapshotClient") as SnapshotClient
 	client.set_polling_enabled(false)
+	if _signals_client != null:
+		_signals_client.set_polling_enabled(false)
 	if _demo_source != null:
 		_demo_source.stop()
 	_reset_source_state()
@@ -140,7 +159,11 @@ func set_source_mode(mode: String) -> bool:
 	if mode == SOURCE_DEMO:
 		_start_demo_source()
 	else:
-		client.set_polling_enabled(not _collector_recovery_in_progress)
+		var poll_enabled := not _collector_recovery_in_progress
+		client.set_polling_enabled(poll_enabled)
+		if _signals_client != null:
+			_signals_client.set_endpoint_from_snapshot_url(client.endpoint_url)
+			_signals_client.set_polling_enabled(poll_enabled)
 	_refresh_status()
 	_refresh_details()
 	return true
@@ -490,6 +513,12 @@ func _on_request_failed(category: String, detail: String) -> void:
 		):
 			call_deferred("_recover_bundled_collector")
 	_refresh_status()
+
+
+func _on_signals_received(signals_by_identity: Dictionary) -> void:
+	if _source_mode != SOURCE_REAL:
+		return
+	_garden.apply_signals(signals_by_identity)
 
 
 func _on_representation_changed(represented_count: int) -> void:

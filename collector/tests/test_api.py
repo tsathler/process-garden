@@ -337,14 +337,16 @@ def test_get_request_bodies_are_rejected():
 
 def test_request_rate_allows_a_concurrent_burst_then_refills(monkeypatch):
     api = CollectorAPI(FakeCollector(), port=0)
-    clock = [api._server._rate_limit_updated_at]
+    clock = [100.0]
     monkeypatch.setattr(api_module.time, "monotonic", lambda: clock[0])
     try:
         for _ in range(MAX_CONCURRENT_REQUESTS):
-            assert api._server.allow_request()
-        assert not api._server.allow_request()
+            assert api._server.allow_request("/v1/snapshot")
+        assert not api._server.allow_request("/v1/snapshot")
+        # Independent per-path bucket: /v1/signals is unaffected by /v1/snapshot burst.
+        assert api._server.allow_request("/v1/signals")
         clock[0] += 0.11
-        assert api._server.allow_request()
+        assert api._server.allow_request("/v1/snapshot")
     finally:
         api._server.server_close()
 
@@ -352,7 +354,7 @@ def test_request_rate_allows_a_concurrent_burst_then_refills(monkeypatch):
 def test_rate_limited_request_returns_429(monkeypatch):
     api, thread, _ = start_api()
     try:
-        monkeypatch.setattr(api._server, "allow_request", lambda: False)
+        monkeypatch.setattr(api._server, "allow_request", lambda _path: False)
         host, port = api.address
 
         status, _, body = request(f"http://{host}:{port}/v1/snapshot")
@@ -461,3 +463,112 @@ def test_api_cli_handles_keyboard_interrupt(monkeypatch, capsys):
         "Process Garden API listening on http://127.0.0.1:8765/v1/snapshot\n"
         "Process Garden API stopped\n"
     )
+
+
+def test_get_signals_returns_deterministic_json_on_loopback():
+    api, thread, _ = start_api()
+    try:
+        host, port = api.address
+        status, headers, body = request(f"http://{host}:{port}/v1/signals")
+
+        assert status == 200
+        assert headers["Content-Type"] == "application/json; charset=utf-8"
+        assert headers["Cache-Control"] == "no-store"
+        payload = json.loads(body)
+        assert payload["schema_version"] == 1
+        assert payload["summary"]["tracked_count"] == 1
+        assert payload["summary"]["anomalous_count"] == 0
+        assert payload["processes"] == []
+    finally:
+        stop_api(api, thread)
+
+
+def test_signals_rejects_write_methods_and_request_body():
+    api, thread, _ = start_api()
+    try:
+        host, port = api.address
+        url = f"http://{host}:{port}/v1/signals"
+
+        method_status, headers, method_body = request(url, method="POST", data=b"{}")
+        assert method_status == 405
+        assert headers["Allow"] == "GET"
+        assert json.loads(method_body) == {"error": "method_not_allowed"}
+
+        req = urllib.request.Request(url, method="GET", headers={"Content-Length": "2"})
+        try:
+            with urllib.request.urlopen(req, timeout=2) as response:
+                body_status, body_raw = response.status, response.read()
+        except urllib.error.HTTPError as exc:
+            body_status, body_raw = exc.code, exc.read()
+        assert body_status == 400
+        assert json.loads(body_raw) == {"error": "request_body_not_supported"}
+    finally:
+        stop_api(api, thread)
+
+
+def test_failed_collection_keeps_last_valid_signals_report():
+    collector = FakeCollector(fail_after_first=True)
+    api, thread, _ = start_api(collector=collector)
+    try:
+        assert collector.updated.wait(timeout=1)
+        time.sleep(0.01)
+        host, port = api.address
+
+        status, _, body = request(f"http://{host}:{port}/v1/signals")
+
+        assert status == 200
+        payload = json.loads(body)
+        assert payload["sequence"] == 1
+        assert payload["summary"]["tracked_count"] == 1
+    finally:
+        stop_api(api, thread)
+
+
+def test_snapshot_and_signals_have_independent_rate_limits():
+    api, thread, _ = start_api()
+    try:
+        host, port = api.address
+        snapshot_status, _, _ = request(f"http://{host}:{port}/v1/snapshot")
+        signals_status, _, _ = request(f"http://{host}:{port}/v1/signals")
+
+        assert snapshot_status == 200
+        assert signals_status == 200
+    finally:
+        stop_api(api, thread)
+
+
+def test_oversized_signals_report_is_not_returned():
+    from process_garden.signals import ProcessInsight, SignalsReport, SignalsSummary
+
+    api, thread, _ = start_api()
+    try:
+        oversized = SignalsReport(
+            schema_version=1,
+            sequence=1,
+            collected_at="2026-10-13T12:00:00+00:00",
+            interval_ms=50,
+            snapshot_status="ok",
+            window_size=30,
+            summary=SignalsSummary(tracked_count=1, warming_up_count=0, anomalous_count=1),
+            processes=[
+                ProcessInsight(
+                    pid=1,
+                    create_time=1.0,
+                    name="x" * MAX_RESPONSE_BYTES,
+                    status="anomalous",
+                    anomaly_score=0.9,
+                    samples_seen=10,
+                    cpu_samples=9,
+                    signals=[],
+                )
+            ],
+        )
+        api.snapshot_store.publish(api.snapshot_store.get(), oversized)
+        host, port = api.address
+
+        status, _, body = request(f"http://{host}:{port}/v1/signals")
+
+        assert status == 503
+        assert json.loads(body) == {"error": "signals_too_large"}
+    finally:
+        stop_api(api, thread)

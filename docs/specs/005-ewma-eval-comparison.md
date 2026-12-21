@@ -1,7 +1,7 @@
 # Spec 005 — Deterministic Detector Comparison (EWMA vs. Median/MAD + OLS)
 
 **Status:** Implemented  
-**Scope:** `collector/process_garden/signals.py`, `collector/tests/test_ewma_evals.py`, and this spec. No changes to `SignalAnalyzer`, `GET /v1/snapshot`, `GET /v1/signals`, `garden/`, `packaging/windows/`, or runtime dependencies.
+**Scope:** `collector/tests/test_ewma_evals.py` and this spec. No changes to `collector/process_garden/`, `SignalAnalyzer`, `GET /v1/snapshot`, `GET /v1/signals`, `garden/`, `packaging/windows/`, or runtime dependencies.
 
 ## 1. Objective
 
@@ -16,7 +16,7 @@ Out of scope:
 
 - O(1) state per identity `(pid, create_time)` using Python stdlib (`math.sqrt`, dataclasses) only.
 - Parameters: `alpha=0.2`, `window_size=30`, `min_samples=6`, `cpu_z_threshold=3.5`, `cpu_min_delta=10.0`, `rss_min_ewma_delta_bytes=65_536.0`.
-- CPU spike: compares current value against prior EWMA mean/std before updating state (prevents spike contamination of its own baseline).
+- CPU spike: compares current value against prior EWMA mean/std before updating state, and skips updating `cpu_mean`/`cpu_var` on flagged spike ticks (prevents spike contamination of its own baseline).
 - RSS growth: tracks EWMA of tick-to-tick RSS deltas (`rss[t] - rss[t-1]`).
 - Pruning: same rule as `SignalAnalyzer` (drop absent identities on `ok`; drop identities missing for `>= window_size` ticks on `partial`).
 

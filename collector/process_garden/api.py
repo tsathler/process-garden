@@ -16,9 +16,11 @@ from pathlib import Path
 from socketserver import ThreadingMixIn
 
 from .collector import ProcessCollector, Snapshot
+from .signals import SignalAnalyzer, SignalsReport
 
 HOST = "127.0.0.1"
 SNAPSHOT_PATH = "/v1/snapshot"
+SIGNALS_PATH = "/v1/signals"
 MAX_RESPONSE_BYTES = 1_048_576
 MAX_CONCURRENT_REQUESTS = 8
 MIN_REQUEST_INTERVAL_SECONDS = 0.1
@@ -27,19 +29,26 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class SnapshotStore:
-    """Thread-safe reference to the most recently collected snapshot."""
+    """Thread-safe reference to the latest snapshot and derived signals report."""
 
-    def __init__(self, snapshot: Snapshot):
+    def __init__(self, snapshot: Snapshot, signals: SignalsReport | None = None):
         self._snapshot = snapshot
+        self._signals = signals
         self._lock = threading.Lock()
 
     def get(self) -> Snapshot:
         with self._lock:
             return self._snapshot
 
-    def publish(self, snapshot: Snapshot) -> None:
+    def get_signals(self) -> SignalsReport | None:
+        with self._lock:
+            return self._signals
+
+    def publish(self, snapshot: Snapshot, signals: SignalsReport | None = None) -> None:
         with self._lock:
             self._snapshot = snapshot
+            if signals is not None:
+                self._signals = signals
 
 
 class _SnapshotRequestHandler(BaseHTTPRequestHandler):
@@ -48,7 +57,7 @@ class _SnapshotRequestHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
 
     def do_GET(self) -> None:
-        if self.path != SNAPSHOT_PATH:
+        if self.path not in (SNAPSHOT_PATH, SIGNALS_PATH):
             self._send_error(HTTPStatus.NOT_FOUND, "not_found")
             return
 
@@ -60,13 +69,23 @@ class _SnapshotRequestHandler(BaseHTTPRequestHandler):
             self._send_error(HTTPStatus.BAD_REQUEST, "request_body_not_supported")
             return
 
-        if not self.server.allow_request():
+        if not self.server.allow_request(self.path):
             self._send_error(HTTPStatus.TOO_MANY_REQUESTS, "rate_limit_exceeded")
             return
 
-        body = self.server.snapshot_store.get().to_json().encode("utf-8")
+        if self.path == SNAPSHOT_PATH:
+            body = self.server.snapshot_store.get().to_json().encode("utf-8")
+            oversized_code = "snapshot_too_large"
+        else:
+            report = self.server.snapshot_store.get_signals()
+            if report is None:
+                self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, "signals_unavailable")
+                return
+            body = report.to_json().encode("utf-8")
+            oversized_code = "signals_too_large"
+
         if len(body) > MAX_RESPONSE_BYTES:
-            self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, "snapshot_too_large")
+            self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, oversized_code)
             return
 
         self.send_response(HTTPStatus.OK)
@@ -109,15 +128,16 @@ class _LoopbackHTTPServer(ThreadingMixIn, HTTPServer):
         self.snapshot_store = snapshot_store
         self._request_slots = threading.BoundedSemaphore(MAX_CONCURRENT_REQUESTS)
         self._rate_limit_lock = threading.Lock()
-        self._last_request_at = 0.0
+        self._last_request_at: dict[str, float] = {}
         super().__init__((HOST, port), _SnapshotRequestHandler)
 
-    def allow_request(self) -> bool:
+    def allow_request(self, path: str) -> bool:
         now = time.monotonic()
         with self._rate_limit_lock:
-            if now - self._last_request_at < MIN_REQUEST_INTERVAL_SECONDS:
+            last_request = self._last_request_at.get(path, 0.0)
+            if now - last_request < MIN_REQUEST_INTERVAL_SECONDS:
                 return False
-            self._last_request_at = now
+            self._last_request_at[path] = now
             return True
 
     def process_request(self, request, client_address) -> None:
@@ -147,10 +167,17 @@ class _LoopbackHTTPServer(ThreadingMixIn, HTTPServer):
 class CollectorAPI:
     """Serve the latest snapshot and refresh it independently of HTTP reads."""
 
-    def __init__(self, collector: ProcessCollector, port: int = 8765):
+    def __init__(
+        self,
+        collector: ProcessCollector,
+        port: int = 8765,
+        signal_analyzer: SignalAnalyzer | None = None,
+    ):
         self.collector = collector
+        self.signal_analyzer = signal_analyzer or SignalAnalyzer()
         initial_snapshot = collector.collect()
-        self.snapshot_store = SnapshotStore(initial_snapshot)
+        initial_signals = self.signal_analyzer.update(initial_snapshot)
+        self.snapshot_store = SnapshotStore(initial_snapshot, initial_signals)
         self._server = _LoopbackHTTPServer(port, self.snapshot_store)
         self._stop_event = threading.Event()
         self._collector_thread: threading.Thread | None = None
@@ -188,7 +215,9 @@ class CollectorAPI:
         deadline = time.monotonic() + self.collector.interval_seconds
         while not self._stop_event.wait(max(0.0, deadline - time.monotonic())):
             try:
-                self.snapshot_store.publish(self.collector.collect())
+                snapshot = self.collector.collect()
+                signals = self.signal_analyzer.update(snapshot)
+                self.snapshot_store.publish(snapshot, signals)
             except Exception:
                 _LOGGER.exception("Snapshot collection failed; keeping the last valid snapshot")
             deadline += self.collector.interval_seconds

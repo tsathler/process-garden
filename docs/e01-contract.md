@@ -47,3 +47,7 @@ Connection state is Connecting before the first accepted sample, Connected while
 - No session identifier was added to the snapshot. A strictly newer UTC collection time paired with a non-increasing sequence is sufficient for the current local client to identify a collector restart. If future clients need unambiguous sessions across clock changes, add a session identifier in a versioned contract change.
 - Partial snapshots preserve absent identities until a later complete snapshot includes or omits them. This avoids false process-exit events; consider bounded expiry if real partial collection proves frequent.
 - Godot integration has not been validated in this WSL environment because no Godot executable is installed. Windows collection and Godot UI integration remain manual validation items.
+
+## Additive endpoint: `GET /v1/signals`
+
+See [`docs/specs/001-process-signals.md`](specs/001-process-signals.md). `GET /v1/signals` is an additive, read-only loopback endpoint sharing the same protections as `GET /v1/snapshot` (1 MiB response cap, 8 concurrent requests, 10 req/s rate limit, no write methods or request bodies). It exposes deterministic in-memory statistical signals derived from collected snapshots without changing the `/v1/snapshot` schema or semantics.

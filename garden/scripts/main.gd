@@ -27,6 +27,7 @@ var _details_panel: PanelContainer
 var _details_name_label: Label
 var _details_pid_label: Label
 var _details_metrics_label: Label
+var _details_signals_label: Label
 var _details_state_label: Label
 var _empty_state_label: Label
 var _refresh_timer: Timer
@@ -438,6 +439,11 @@ func _build_details_panel() -> void:
 	_details_metrics_label.add_theme_font_size_override("font_size", 11)
 	_details_metrics_label.add_theme_color_override("font_color", COLOR_TEXT)
 	column.add_child(_details_metrics_label)
+	_details_signals_label = Label.new()
+	_details_signals_label.name = "ProcessSignals"
+	_details_signals_label.add_theme_font_size_override("font_size", 10)
+	_details_signals_label.add_theme_color_override("font_color", COLOR_MUTED)
+	column.add_child(_details_signals_label)
 	_details_state_label = Label.new()
 	_details_state_label.add_theme_font_size_override("font_size", 9)
 	_details_state_label.add_theme_color_override("font_color", COLOR_CONNECTED)
@@ -519,6 +525,7 @@ func _on_signals_received(signals_by_identity: Dictionary) -> void:
 	if _source_mode != SOURCE_REAL:
 		return
 	_garden.apply_signals(signals_by_identity)
+	_refresh_details()
 
 
 func _on_representation_changed(represented_count: int) -> void:
@@ -585,6 +592,8 @@ func _refresh_details() -> void:
 		return
 	var creature := _garden.get_selected_creature()
 	if creature == null:
+		_set_label_text(_details_signals_label, "Signal 0.00  ·  none")
+		_set_label_color(_details_signals_label, COLOR_MUTED)
 		_details_panel.visible = false
 		return
 	_details_panel.visible = true
@@ -602,6 +611,15 @@ func _refresh_details() -> void:
 		cpu_text = "%.1f%%" % float(creature.cpu_percent)
 	var memory_mib := float(creature.memory_rss_bytes) / 1_048_576.0
 	_set_label_text(_details_metrics_label, "CPU %s   ·   RAM %.1f MiB" % [cpu_text, memory_mib])
+	if _source_mode == SOURCE_DEMO or (creature.anomaly_score <= 0.0 and creature.signal_kinds.is_empty()):
+		_set_label_text(_details_signals_label, "Signal 0.00  ·  none")
+		_set_label_color(_details_signals_label, COLOR_MUTED)
+	else:
+		var sorted_kinds: Array[String] = creature.signal_kinds.duplicate()
+		sorted_kinds.sort()
+		var kinds_text := "none" if sorted_kinds.is_empty() else ", ".join(sorted_kinds)
+		_set_label_text(_details_signals_label, "Signal %.2f  ·  %s" % [creature.anomaly_score, kinds_text])
+		_set_label_color(_details_signals_label, COLOR_STALE)
 
 	var state_text := "LIVE · latest accepted metrics"
 	var state_color := COLOR_CONNECTED

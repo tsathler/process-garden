@@ -55,6 +55,7 @@ func _run() -> void:
 	_test_restart_and_freshness()
 	_test_signals_parser_and_client()
 	await _test_garden_signals_identity_and_fallback()
+	await _test_details_signal_inspector()
 	print("Godot tests: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -1945,6 +1946,54 @@ func _test_garden_signals_identity_and_fallback() -> void:
 	_check(reused_creature.signal_kinds.is_empty(), "clear_signals clears active signal kinds")
 
 	controller.queue_free()
+	await process_frame
+
+
+func _test_details_signal_inspector() -> void:
+	var main_scene := MainScene.instantiate() as Control
+	root.add_child(main_scene)
+	await process_frame
+
+	var garden := main_scene.get_node("Garden") as GardenController
+	var signals_label := main_scene.get_node("ProcessDetails/MarginContainer/VBoxContainer/ProcessSignals") as Label if main_scene.has_node("ProcessDetails/MarginContainer/VBoxContainer/ProcessSignals") else main_scene.find_child("ProcessSignals", true, false) as Label
+	_check(signals_label != null, "details panel exposes ProcessSignals label")
+
+	var first := _proc(90, 10.0, 25.0, 4096)
+	var first_key := Parser.identity_key(first)
+	var reused := _proc(90, 20.0, 10.0, 4096)
+	var reused_key := Parser.identity_key(reused)
+	garden.reconcile_processes([first])
+	garden._set_selected_identity(first_key)
+	main_scene.call("_refresh_details")
+	_check(signals_label.text == "Signal 0.00  ·  none", "neutral signal state shown when no signals active")
+
+	main_scene.call("_on_signals_received", {
+		first_key: {
+			"anomaly_score": 0.87,
+			"signal_kinds": ["rss_growth", "cpu_spike"],
+		}
+	})
+	_check(
+		signals_label.text == "Signal 0.87  ·  cpu_spike, rss_growth",
+		"active signal score and sorted kinds shown live in inspector"
+	)
+
+	garden.reconcile_processes([reused])
+	garden._set_selected_identity(reused_key)
+	main_scene.call("_refresh_details")
+	_check(
+		signals_label.text == "Signal 0.00  ·  none",
+		"reused PID with new create_time shows neutral signal state"
+	)
+
+	main_scene.call("set_source_mode", "DEMO")
+	main_scene.call("_refresh_details")
+	_check(
+		signals_label.text == "Signal 0.00  ·  none",
+		"DEMO mode shows neutral signal state without leakage"
+	)
+
+	main_scene.queue_free()
 	await process_frame
 
 

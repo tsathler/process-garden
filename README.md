@@ -19,10 +19,28 @@ process set and displays at most 30 creatures; the visual limit does not
 restrict collection or registry tracking.
 
 The collector exposes only PID, creation time, process name, CPU percentage,
-and RSS memory. It binds to `127.0.0.1` and serves read-only snapshots at
-`/v1/snapshot`. CPU is sampled without blocking; the first value for each
-process identity is `null`, and later values follow psutil semantics, where
-100% represents one fully used logical CPU.
+and RSS memory. It binds to `127.0.0.1` and serves two read-only endpoints:
+`GET /v1/snapshot` for point-in-time metrics and `GET /v1/signals` for
+deterministic, in-memory anomaly signals (`cpu_spike` via median + MAD and
+`rss_growth` via linear RSS trend, no LLM). CPU is sampled without blocking;
+the first value for each process identity is `null`, and later values follow
+psutil semantics, where 100% represents one fully used logical CPU.
+
+```text
+Local OS processes (psutil, read-only)
+   │
+   ▼
+ProcessCollector ──► SignalAnalyzer (deque per (pid, create_time), median/MAD + RSS OLS)
+   │                        │
+   ▼                        ▼
+GET /v1/snapshot       GET /v1/signals   (127.0.0.1 only, read-only, 1 MiB cap, per-path token bucket)
+   │                        │
+   ▼                        ▼
+SnapshotClient         SignalsClient     (Godot 4.7.2, non-blocking HTTPRequest, +0.5s offset)
+   │                        │
+   ▼                        ▼
+ProcessRegistry ─────► GardenController ─► Creature tint + ProcessSignals details inspector
+```
 
 The MVP validation record, benchmark details, package evidence, and remaining
 review gates are in [docs/synthetic-life/FINAL-MVP.md](docs/synthetic-life/FINAL-MVP.md).
@@ -66,9 +84,10 @@ port and sampling interval can be changed, for example:
 uv run --project . --directory collector python -m process_garden.api --port 8766 --interval 1.5
 ```
 
-Fetch the current snapshot at `http://127.0.0.1:8765/v1/snapshot`. Run the
-collector on Windows to observe Windows processes; a WSL/Linux run observes
-processes in that environment. No administrator privileges are required.
+Fetch the latest snapshot at `http://127.0.0.1:8765/v1/snapshot` and derived
+anomaly signals at `http://127.0.0.1:8765/v1/signals`. Run the collector on
+Windows to observe Windows processes; a WSL/Linux run observes processes in
+that environment. No administrator privileges are required.
 
 ## Run the garden
 
@@ -125,6 +144,20 @@ To build the Windows folder and ZIP from native PowerShell with uv, Godot
 The script runs the Python checks and all five Godot suites before packaging.
 It refuses to overwrite an existing output directory.
 
+Latest verified local validation (Windows, CPython 3.14.8, Godot 4.7.2):
+
+- `uv run ruff check .` and `uv run ruff format --check .`: clean (23 files).
+- `uv run pytest`: **61 passed** (including 8 deterministic eval scenarios in `collector/tests/test_signals_evals.py`).
+- Godot headless suites (all 5): **1,965 passed, 0 failed** (`run_tests`: 1,283, `sprite_prototype`: 62, `sprite_resolution`: 273, `animation_poc`: 290, `synthetic_wisp`: 57).
+- Live Windows API check (304 processes): `/v1/snapshot` ~34 KiB, `/v1/signals` ~4.3 KiB (0.4% of the 1 MiB cap).
+
+## Documentation
+
+- [docs/README.md](docs/README.md) — full documentation index.
+- [docs/e01-contract.md](docs/e01-contract.md) — `GET /v1/snapshot` and `GET /v1/signals` contracts.
+- SDD specs: [001](docs/specs/001-process-signals.md) · [002](docs/specs/002-godot-signals.md) · [003](docs/specs/003-signal-evals-expansion.md) · [004](docs/specs/004-signal-inspector.md).
+- [docs/synthetic-life/FINAL-MVP.md](docs/synthetic-life/FINAL-MVP.md) — MVP validation record and benchmarks.
+
 ## Português
 
 [↑ English](#english)
@@ -144,8 +177,12 @@ alternativas. O sistema acompanha todos os processos coletados e mostra até 30
 criaturas; esse limite visual não reduz a coleta nem o registro.
 
 O coletor lê somente PID, horário de criação, nome, percentual de CPU e memória
-RSS. A API atende em `127.0.0.1/v1/snapshot`, sem comandos de controle. A
-primeira amostra de CPU por identidade é `null`.
+RSS. A API atende em `127.0.0.1` com dois endpoints somente leitura:
+`GET /v1/snapshot` (métricas instantâneas) e `GET /v1/signals` (sinais
+estatísticos determinísticos em memória — `cpu_spike` por mediana/MAD e
+`rss_growth` por regressão linear de RSS, sem LLM). No Godot, os sinais
+alimentam o tint sutil das criaturas e a linha `ProcessSignals` no painel de
+detalhes. A primeira amostra de CPU por identidade é `null`.
 
 ### Instalar e executar
 
@@ -162,8 +199,15 @@ WSL/Linux, ele observa processos desse ambiente. Para abrir o jardim, use
 Godot 4.7.2 e execute `godot --path garden`. No aplicativo exportado para
 Windows, o coletor incluído inicia junto com o app.
 
-Os testes Python, as cinco suítes Godot, as validações do pacote Windows e as
+Os testes Python (**61 passed**, incluindo 8 evals determinísticas), as cinco
+suítes Godot (**1.965 passed, 0 failed**), as validações do pacote Windows e as
 limitações conhecidas estão documentados em
-[docs/synthetic-life/FINAL-MVP.md](docs/synthetic-life/FINAL-MVP.md). Os testes
-automatizados passaram em Linux/WSL e Windows; a revisão visual humana no
-Windows e a aprovação artística ainda estão pendentes.
+[docs/README.md](docs/README.md) e
+[docs/synthetic-life/FINAL-MVP.md](docs/synthetic-life/FINAL-MVP.md).
+
+### Documentação
+
+- [docs/README.md](docs/README.md) — índice completo.
+- [docs/e01-contract.md](docs/e01-contract.md) — contratos de `/v1/snapshot` e `/v1/signals`.
+- Specs SDD: [001](docs/specs/001-process-signals.md) · [002](docs/specs/002-godot-signals.md) · [003](docs/specs/003-signal-evals-expansion.md) · [004](docs/specs/004-signal-inspector.md).
+- [docs/synthetic-life/FINAL-MVP.md](docs/synthetic-life/FINAL-MVP.md) — registro do MVP e benchmarks.
